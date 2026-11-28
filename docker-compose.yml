@@ -108,6 +108,11 @@ services:
       RABBITMQ_URL: amqp://fiapx:${RABBITMQ_PASSWORD:-fiapx_local}@rabbitmq:5672
       MENSAGERIA_MAX_TENTATIVAS: 3
       MENSAGERIA_ATRASO_RETENTATIVA_MS: 5000
+      # Local usa amqp:// e http:// (LocalStack); em produção o worker exige TLS.
+      PERMITIR_CONEXAO_SEM_TLS: 'true'
+    # Mesmo endurecimento esperado no Kubernetes (securityContext).
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
 
 volumes:
   postgres_data:
