@@ -3,7 +3,7 @@
 API do FIAP X, o sistema de processamento de vídeos do Hackathon da Fase 5 (SOAT/FIAP). O usuário
 envia vídeos, acompanha o processamento e baixa um `.zip` com os frames. Este serviço registra os
 envios, coloca os vídeos na fila, mostra o status e avisa o usuário por e-mail quando algo falha. A
-extração dos frames fica no [`fiapx-video-processor`](../fiapx-video-processor).
+extração dos frames fica no [`fiapx-video-processor`](https://github.com/Xikin/fiapx-video-processor).
 
 ## Arquitetura
 
@@ -33,11 +33,14 @@ As decisões e os motivos estão nas [ADRs](docs/adr/README.md). O contrato HTTP
 
 ## Rodar localmente
 
-Requisitos: Docker e Node.js 22.
+Requisitos: Docker, Node.js 22 e os dois repositórios clonados lado a lado:
 
 ```bash
+git clone https://github.com/Xikin/fiapx-video-api
+git clone https://github.com/Xikin/fiapx-video-processor
+cd fiapx-video-api
 cp .env.example .env          # troque o JWT_SECRET
-docker compose up -d --build  # PostgreSQL, RabbitMQ, Redis, LocalStack (S3), Mailpit e a API
+docker compose up -d --build  # PostgreSQL, RabbitMQ, Redis, LocalStack (S3), Mailpit, a API e o worker
 ```
 
 | Serviço                   | Endereço                                     |
@@ -63,9 +66,14 @@ curl -X PUT -H 'content-type: video/mp4' --data-binary @aula.mp4 "<envio.url>"
 # 3. confirma e acompanha
 curl -s -X POST localhost:3000/videos/<id>/confirmar-envio -H "authorization: Bearer $TOKEN"
 curl -s localhost:3000/videos -H "authorization: Bearer $TOKEN"
+
+# 4. quando o status for CONCLUIDO, pega a URL do zip
+curl -s localhost:3000/videos/<id>/download -H "authorization: Bearer $TOKEN"
 ```
 
-Sem o worker rodando, `video.enviado` fica guardado no outbox até existir uma fila para recebê-lo.
+Para processar vários vídeos ao mesmo tempo, suba mais workers:
+`docker compose up -d --scale video-processor=3`. Sem nenhum worker rodando, `video.enviado` fica
+guardado no outbox até existir uma fila para recebê-lo.
 
 ## Testes e qualidade
 

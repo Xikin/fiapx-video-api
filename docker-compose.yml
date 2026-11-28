@@ -1,7 +1,8 @@
 name: fiapx
 
-# Ambiente local completo (ADR 0006). O fiapx-video-processor e o fiapx-auth-lambda
-# entram neste mesmo arquivo quando seus repositórios estiverem prontos.
+# Ambiente local completo (ADR 0006). O worker é construído a partir do repositório
+# fiapx-video-processor, que precisa estar clonado ao lado deste (../fiapx-video-processor).
+# O fiapx-auth-lambda entra aqui quando o repositório dele estiver pronto.
 
 x-mensageria: &mensageria
   RABBITMQ_URL: amqp://fiapx:${RABBITMQ_PASSWORD:-fiapx_local}@rabbitmq:5672
@@ -93,6 +94,20 @@ services:
       # Em produção o Swagger fica desligado por padrão; aqui ligamos para usar o /docs.
       SWAGGER_ENABLED: 'true'
     ports: ['127.0.0.1:3000:3000']
+
+  # Extrai os frames e gera o zip (ADR 0004). Escale com: docker compose up -d --scale video-processor=3
+  video-processor:
+    build: ../fiapx-video-processor
+    read_only: true
+    tmpfs: ['/tmp:size=2g']
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      localstack: { condition: service_healthy }
+    environment:
+      <<: [*aws-local]
+      RABBITMQ_URL: amqp://fiapx:${RABBITMQ_PASSWORD:-fiapx_local}@rabbitmq:5672
+      MENSAGERIA_MAX_TENTATIVAS: 3
+      MENSAGERIA_ATRASO_RETENTATIVA_MS: 5000
 
 volumes:
   postgres_data:
