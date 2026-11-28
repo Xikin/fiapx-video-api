@@ -95,7 +95,13 @@ services:
       ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8080
       # Em produção o Swagger fica desligado por padrão; aqui ligamos para usar o /docs.
       SWAGGER_ENABLED: 'true'
+      # Local usa amqp://, redis://, http:// (LocalStack), Postgres e Mailpit sem TLS;
+      # em produção a API exige TLS em todas essas conexões.
+      PERMITIR_CONEXAO_SEM_TLS: 'true'
     ports: ['127.0.0.1:3000:3000']
+    # Mesmo endurecimento do worker e do auth (securityContext esperado no Kubernetes).
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
 
   # Extrai os frames e gera o zip (ADR 0004). Escale com: docker compose up -d --scale video-processor=3
   video-processor:

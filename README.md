@@ -116,3 +116,8 @@ docs/adr/          decisões de arquitetura
 Validadas na inicialização por [`src/config/env.ts`](src/config/env.ts); o
 [`.env.example`](.env.example) traz os valores locais. Em produção, os segredos (`JWT_SECRET`,
 `DATABASE_URL`, `RABBITMQ_URL`, SMTP) vêm de Kubernetes Secrets preenchidos pelo pipeline.
+
+Com `NODE_ENV=production`, a API não sobe sem TLS: exige `amqps://`, `rediss://`, `https://` nos
+endpoints do S3 e `?sslmode=require` no `DATABASE_URL`, e o SMTP só envia com STARTTLS (ou na
+porta 465). O Docker Compose liga `PERMITIR_CONEXAO_SEM_TLS` porque os serviços locais não têm TLS;
+é a mesma regra do `fiapx-video-processor`.
