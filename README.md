@@ -33,27 +33,32 @@ As decisões e os motivos estão nas [ADRs](docs/adr/README.md). O contrato HTTP
 
 ## Rodar localmente
 
-Requisitos: Docker, Node.js 22 e os dois repositórios clonados lado a lado:
+Requisitos: Docker, Node.js 22 e os três repositórios clonados lado a lado:
 
 ```bash
 git clone https://github.com/Xikin/fiapx-video-api
 git clone https://github.com/Xikin/fiapx-video-processor
+git clone https://github.com/Xikin/fiapx-auth-lambda
 cd fiapx-video-api
 cp .env.example .env          # troque o JWT_SECRET
-docker compose up -d --build  # PostgreSQL, RabbitMQ, Redis, LocalStack (S3), Mailpit, a API e o worker
+docker compose up -d --build  # PostgreSQL, RabbitMQ, Redis, LocalStack, Mailpit, a API, o worker e o auth
 ```
 
-| Serviço                   | Endereço                                     |
-| ------------------------- | -------------------------------------------- |
-| API e Swagger             | http://localhost:3000/docs                   |
-| RabbitMQ                  | http://localhost:15672 (fiapx / fiapx_local) |
-| Caixa de e-mail (Mailpit) | http://localhost:8025                        |
-| S3 (LocalStack)           | http://localhost:4566                        |
+| Serviço                    | Endereço                                          |
+| -------------------------- | ------------------------------------------------- |
+| API e Swagger              | http://localhost:3000/docs                        |
+| RabbitMQ                   | http://localhost:15672 (fiapx / fiapx_local)      |
+| Caixa de e-mail (Mailpit)  | http://localhost:8025                             |
+| Cadastro e login           | http://localhost:3002/auth/cadastro e /auth/login |
+| S3 e DynamoDB (LocalStack) | http://localhost:4566                             |
 
-Enquanto o `fiapx-auth-lambda` não está no Compose, gere um token de teste:
+Crie uma conta e faça login para pegar o token:
 
 ```bash
-TOKEN=$(npx tsx scripts/gerar-token.ts ana@fiapx.dev)
+curl -s localhost:3002/auth/cadastro -H 'content-type: application/json' \
+  -d '{"nome":"Ana","email":"ana@fiapx.dev","senha":"senha-local-1"}'
+TOKEN=$(curl -s localhost:3002/auth/login -H 'content-type: application/json' \
+  -d '{"email":"ana@fiapx.dev","senha":"senha-local-1"}' | jq -r .token)
 
 # 1. registra o vídeo
 curl -s -X POST localhost:3000/videos -H "authorization: Bearer $TOKEN" \
