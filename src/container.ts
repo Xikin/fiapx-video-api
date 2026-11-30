@@ -16,6 +16,7 @@ import { OutboxRelay } from './infrastructure/mensageria/outbox-relay';
 import {
   EmailNotificador,
   notificadorDesligado,
+  opcoesDoTransporteSmtp,
 } from './infrastructure/notificacao/email-notificador';
 import { SolicitarEnvioUseCase } from './application/use-cases/solicitar-envio.use-case';
 import { ConfirmarEnvioUseCase } from './application/use-cases/confirmar-envio.use-case';
@@ -55,12 +56,15 @@ export function montarContainer(env: Env, logger: Logger) {
 
   const notificador = env.SMTP_HOST
     ? new EmailNotificador(
-        nodemailer.createTransport({
-          host: env.SMTP_HOST,
-          port: env.SMTP_PORT,
-          secure: env.SMTP_PORT === 465,
-          auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
-        }),
+        nodemailer.createTransport(
+          opcoesDoTransporteSmtp({
+            host: env.SMTP_HOST,
+            porta: env.SMTP_PORT,
+            usuario: env.SMTP_USER,
+            senha: env.SMTP_PASS,
+            exigirTls: env.EXIGIR_TLS,
+          }),
+        ),
         env.SMTP_FROM,
       )
     : notificadorDesligado;

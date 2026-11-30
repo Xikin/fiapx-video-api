@@ -1,8 +1,8 @@
 name: fiapx
 
-# Ambiente local completo (ADR 0006). O worker é construído a partir do repositório
-# fiapx-video-processor, que precisa estar clonado ao lado deste (../fiapx-video-processor).
-# O fiapx-auth-lambda entra aqui quando o repositório dele estiver pronto.
+# Ambiente local completo (ADR 0006). O worker e a autenticação são construídos a partir
+# dos repositórios fiapx-video-processor e fiapx-auth-lambda, que precisam estar clonados
+# ao lado deste (../fiapx-video-processor e ../fiapx-auth-lambda).
 
 x-mensageria: &mensageria
   RABBITMQ_URL: amqp://fiapx:${RABBITMQ_PASSWORD:-fiapx_local}@rabbitmq:5672
@@ -53,11 +53,11 @@ services:
       interval: 5s
       retries: 10
 
-  # S3 local. A validação de assinatura fica ligada para o ambiente local se comportar como a AWS.
+  # S3 e DynamoDB locais. A validação de assinatura fica ligada para o S3 se comportar como a AWS.
   localstack:
     image: localstack/localstack:4.0
     environment:
-      SERVICES: s3
+      SERVICES: s3,dynamodb
       S3_SKIP_SIGNATURE_VALIDATION: '0'
       S3_BUCKET: fiapx-videos
     ports: ['127.0.0.1:4566:4566']
@@ -87,13 +87,21 @@ services:
       DATABASE_URL: postgresql://fiapx:${POSTGRES_PASSWORD:-fiapx_local}@postgres:5432/fiapx_videos
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env (veja .env.example)}
+      # O fiapx-auth-lambda emite `aud`; exigir aqui reproduz a produção.
+      JWT_AUDIENCE: fiapx-video-api
       S3_ENDPOINT_PUBLICO: http://localhost:4566
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
       ALLOWED_ORIGINS: http://localhost:5173,http://localhost:8080
       # Em produção o Swagger fica desligado por padrão; aqui ligamos para usar o /docs.
       SWAGGER_ENABLED: 'true'
+      # Local usa amqp://, redis://, http:// (LocalStack), Postgres e Mailpit sem TLS;
+      # em produção a API exige TLS em todas essas conexões.
+      PERMITIR_CONEXAO_SEM_TLS: 'true'
     ports: ['127.0.0.1:3000:3000']
+    # Mesmo endurecimento do worker e do auth (securityContext esperado no Kubernetes).
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
 
   # Extrai os frames e gera o zip (ADR 0004). Escale com: docker compose up -d --scale video-processor=3
   video-processor:
@@ -111,6 +119,24 @@ services:
       # Local usa amqp:// e http:// (LocalStack); em produção o worker exige TLS.
       PERMITIR_CONEXAO_SEM_TLS: 'true'
     # Mesmo endurecimento esperado no Kubernetes (securityContext).
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  # Cadastro e login (fiapx-auth-lambda, ADR 0011). Na AWS roda como Lambda atrás do
+  # API Gateway; aqui, o mesmo código atende como servidor HTTP na porta 3002.
+  auth:
+    build: ../fiapx-auth-lambda
+    read_only: true
+    depends_on:
+      localstack: { condition: service_healthy }
+    environment:
+      <<: [*aws-local]
+      NODE_ENV: development
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env (veja .env.example)}
+      TABELA_USUARIOS: fiapx-usuarios
+      DYNAMODB_ENDPOINT: http://localstack:4566
+      CRIAR_TABELA_LOCAL: 'true'
+    ports: ['127.0.0.1:3002:3002']
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
 

@@ -30,6 +30,70 @@ export function lerTrustProxy(valor: string): boolean | number | string[] {
     .filter(Boolean);
 }
 
+/** Valores de `sslmode` que garantem TLS no PostgreSQL (`prefer` cai para texto puro). */
+const SSLMODES_COM_TLS = ['require', 'verify-ca', 'verify-full'];
+
+/** Protocolo de uma URL, ou `null` se ela nem for uma URL válida. */
+function protocolo(url: string): string | null {
+  try {
+    return new URL(url).protocol;
+  } catch {
+    return null;
+  }
+}
+
+function sslmodeDoPostgres(url: string): string | null {
+  try {
+    return new URL(url).searchParams.get('sslmode');
+  } catch {
+    return null;
+  }
+}
+
+/** Uma regra de TLS: qual variável e o que ela precisa ter em produção. */
+interface ProblemaDeTls {
+  variavel: string;
+  mensagem: string;
+}
+
+/**
+ * Em produção, senhas, e-mails de usuários e vídeos não trafegam às claras.
+ * Mesma regra do fiapx-video-processor (PERMITIR_CONEXAO_SEM_TLS), estendida ao
+ * que só a API usa: PostgreSQL, Redis e o endpoint público das URLs assinadas.
+ * O SMTP é tratado no container (`requireTLS`), porque a porta não diz se o
+ * servidor fala STARTTLS.
+ */
+export function problemasDeTls(env: {
+  DATABASE_URL: string;
+  RABBITMQ_URL?: string;
+  REDIS_URL?: string;
+  S3_ENDPOINT?: string;
+  S3_ENDPOINT_PUBLICO?: string;
+}): ProblemaDeTls[] {
+  const dica = '(ou PERMITIR_CONEXAO_SEM_TLS=true só no ambiente local)';
+  const problemas: ProblemaDeTls[] = [];
+  const exigir = (variavel: string, valor: string | undefined, esperado: string) => {
+    // Variável opcional ausente não tem o que conferir (ex.: sem Redis, o cache fica desligado).
+    if (valor !== undefined && protocolo(valor) !== esperado)
+      problemas.push({ variavel, mensagem: `em produção use ${esperado}// ${dica}` });
+  };
+
+  exigir('RABBITMQ_URL', env.RABBITMQ_URL, 'amqps:');
+  exigir('REDIS_URL', env.REDIS_URL, 'rediss:');
+  exigir('S3_ENDPOINT', env.S3_ENDPOINT, 'https:');
+  // O navegador envia e baixa o vídeo por este endpoint: em http, o vídeo e a
+  // assinatura da URL trafegam às claras.
+  exigir('S3_ENDPOINT_PUBLICO', env.S3_ENDPOINT_PUBLICO, 'https:');
+
+  const sslmode = sslmodeDoPostgres(env.DATABASE_URL);
+  if (!sslmode || !SSLMODES_COM_TLS.includes(sslmode))
+    problemas.push({
+      variavel: 'DATABASE_URL',
+      mensagem: `em produção use ?sslmode=require (ou verify-full) ${dica}`,
+    });
+  return problemas;
+}
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -42,6 +106,11 @@ export const envSchema = z
     /** Proxies confiáveis para `X-Forwarded-For`; ver `lerTrustProxy`. */
     TRUST_PROXY: z.string().default('false').transform(lerTrustProxy),
     RATE_LIMIT_POR_MINUTO: z.coerce.number().int().positive().default(120),
+    /**
+     * Em produção (NODE_ENV=production), a API recusa subir com conexões sem TLS
+     * e o SMTP passa a exigir STARTTLS. Só o ambiente local liga esta opção.
+     */
+    PERMITIR_CONEXAO_SEM_TLS: booleano('false'),
 
     DATABASE_URL: z.string().min(1),
 
@@ -81,20 +150,36 @@ export const envSchema = z
     SMTP_PASS: z.string().optional(),
     SMTP_FROM: z.string().default('FIAP X <nao-responda@fiapx.local>'),
   })
-  // Padrões que dependem de outras variáveis: o Swagger expõe toda a superfície
-  // da API, então só fica ligado em produção quando alguém pede explicitamente.
+  // Regras que cruzam variáveis: TLS obrigatório em produção.
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production' || env.PERMITIR_CONEXAO_SEM_TLS) return;
+    for (const { variavel, mensagem } of problemasDeTls(env))
+      ctx.addIssue({ code: 'custom', path: [variavel], message: mensagem });
+  })
+  // Padrões que dependem de outras variáveis.
   .transform((env) => ({
     ...env,
+    // O Swagger expõe toda a superfície da API: em produção, só quando pedido.
     SWAGGER_ENABLED: env.SWAGGER_ENABLED ?? env.NODE_ENV !== 'production',
+    /** Calculado uma vez para o container não repetir a regra (usado no SMTP). */
+    EXIGIR_TLS: env.NODE_ENV === 'production' && !env.PERMITIR_CONEXAO_SEM_TLS,
   }));
 
 export type Env = z.infer<typeof envSchema>;
 
+/**
+ * Falha listando as variáveis inválidas, nunca os valores (eles podem ser
+ * segredos). Para as regras próprias (`custom`), mostra também a orientação,
+ * que é texto nosso e não contém o valor.
+ */
 export function carregarEnv(fonte: NodeJS.ProcessEnv = process.env): Env {
   const resultado = envSchema.safeParse(fonte);
   if (!resultado.success) {
-    const campos = [...new Set(resultado.error.issues.map((i) => i.path.join('.')))].join(', ');
-    throw new Error(`Variáveis de ambiente inválidas: ${campos}`);
+    const descricoes = resultado.error.issues.map((i) => {
+      const campo = i.path.join('.');
+      return i.code === 'custom' ? `${campo} (${i.message})` : campo;
+    });
+    throw new Error(`Variáveis de ambiente inválidas: ${[...new Set(descricoes)].join(', ')}`);
   }
   return resultado.data;
 }
