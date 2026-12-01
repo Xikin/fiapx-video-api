@@ -50,7 +50,7 @@
     "eslint": "^9.39.5",
     "fast-jwt": "^6.3.7",
     "prettier": "^3.10.1",
-    "prisma": "^5.22.0",
+    "prisma": "^7.10.1",
     "testcontainers": "^10.28.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
